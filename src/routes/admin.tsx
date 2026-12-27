@@ -36,11 +36,7 @@ export const Route = createFileRoute('/admin')({
     ],
   }),
   component: () => (
-    <BlinkClientBoundary
-      fallback={
-        <div className="grid min-h-dvh place-items-center">Indlæser admin…</div>
-      }
-    >
+    <BlinkClientBoundary fallback={<div className="grid min-h-dvh place-items-center">Indlæser admin…</div>}>
       <Admin />
     </BlinkClientBoundary>
   ),
@@ -116,7 +112,7 @@ function Admin() {
     setImporting(true)
     try {
       const res = await importQuestionsFromBlink()
-      toast.success(`Importerede ${res.count} spørgsmål fra Blink!`)
+      toast.success('Importerede ' + res.count + ' spørgsmål fra Blink!')
       await load()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Import fra Blink fejlede')
@@ -169,80 +165,3 @@ function Admin() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Vil du slette dette spørgsmål?')) return
-    try {
-      await deleteQuestion(id)
-      setQuestions((prev) => prev.filter((q) => q.id !== id))
-      toast.success('Spørgsmålet er slettet')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunne ikke slette spørgsmålet')
-    }
-  }
-
-  const filtered = questions.filter((q) => {
-    const term = search.trim().toLowerCase()
-    if (!term) return true
-    return (
-      q.text.toLowerCase().includes(term) ||
-      q.category.toLowerCase().includes(term) ||
-      q.correctAnswer.toLowerCase().includes(term) ||
-      (q.municipality || '').toLowerCase().includes(term)
-    )
-  })
-
-  if (!open) {
-    return (
-      <main className="grid min-h-dvh place-items-center bg-[#fff8e7] p-6 text-[#102a43]">
-        <div className="w-full max-w-sm rounded-3xl border-2 border-[#102a43] bg-[#fffdf7] p-8 shadow-[6px_6px_0_#102a43]">
-          <div className="mb-4 flex items-center gap-3">
-            <LockKeyhole className="size-8 text-[#ef476f]" />
-            <h1 className="font-serif text-3xl font-bold">Admin</h1>
-          </div>
-          <p className="mb-6 text-sm text-[#52667a]">
-            Indtast din admin-kode (ADMIN_PIN) for at administrere Borgerspillet.
-          </p>
-          <form onSubmit={(e) => void unlock(e)} className="space-y-4">
-            <input
-              type="password"
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Admin-kode"
-              autoFocus
-              className="w-full rounded-xl border-2 border-[#102a43] bg-white px-4 py-3 font-bold outline-none"
-            />
-            {pinError && (
-              <p className="text-sm font-bold text-[#ef476f]">{pinError}</p>
-            )}
-            <button
-              type="submit"
-              disabled={!pinInput.trim() || verifying}
-              className="w-full rounded-xl bg-[#102a43] px-5 py-3 font-bold text-[#fff8e7] disabled:opacity-50"
-            >
-              {verifying ? 'Tjekker…' : 'Lås op'}
-            </button>
-          </form>
-          <Link
-            to="/"
-            className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#52667a] hover:text-[#102a43]"
-          >
-            <ArrowLeft className="size-4" /> Til forsiden
-          </Link>
-        </div>
-      </main>
-    )
-  }
-
-  return (
-    <main className="min-h-dvh bg-[#fff8e7] p-4 text-[#102a43] md:p-8">
-      <div className="mx-auto max-w-5xl">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <Link
-              to="/"
-              className="inline-flex items-center gap-2 text-sm font-bold text-[#52667a] hover:text-[#102a43]"
-            >
-              <ArrowLeft className="size-4" /> Til forsiden
-            </Link>
-            <h1 className="font-serif text-4xl font-bold">Admin · Borgerspillet</h1>
-          </div>
-          <div className="flex flex-wrap items
