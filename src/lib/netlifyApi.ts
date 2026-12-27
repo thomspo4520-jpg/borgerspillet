@@ -129,8 +129,11 @@ export async function deleteQuestion(id: string): Promise<void> {
 }
 
 export async function importQuestionsFromBlink(): Promise<{ ok: boolean; count: number }> {
-  return apiFetch<{ ok: boolean; count: number }>('import-blink', {
+  const { blink } = await import('@/blink/client')
+  const rows = await blink.db.table<GameQuestionsRow>('game_questions').list({ limit: 1000 })
+  return apiFetch<{ ok: boolean; count: number }>('questions-import', {
     method: 'POST',
+    body: { questions: rows },
     requireAdmin: true,
   })
 }
