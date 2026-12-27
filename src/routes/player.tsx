@@ -83,9 +83,7 @@ function PlayerView() {
   if (!me) {
     return (
       <main className="min-h-dvh bg-[#fff8e7] p-6 text-[#102a43]">
-        <Link to="/" className="font-serif text-2xl font-bold">
-          BORGERSPILLET
-        </Link>
+        <Link to="/" className="font-serif text-2xl font-bold">BORGERSPILLET</Link>
         <form onSubmit={register} className="mx-auto mt-16 max-w-sm">
           <Dices className="mb-5 size-12 text-[#ef476f]" />
           <h1 className="font-serif text-4xl font-bold">Klar til at spille?</h1>
@@ -102,15 +100,8 @@ function PlayerView() {
           <label className="mt-5 block text-sm font-bold">Navn</label>
           <input required name="name" className="mt-2 w-full rounded-xl border-2 border-[#102a43] bg-[#fffdf7] p-4" />
           <label className="mt-5 block text-sm font-bold">Fødselsdato</label>
-          <input
-            required
-            name="birthdate"
-            type="date"
-            className="mt-2 w-full rounded-xl border-2 border-[#102a43] bg-[#fffdf7] p-4"
-          />
-          <button className="mt-7 w-full rounded-xl bg-[#ef476f] p-4 font-bold text-[#fff8e7]">
-            Deltag i spillet
-          </button>
+          <input required name="birthdate" type="date" className="mt-2 w-full rounded-xl border-2 border-[#102a43] bg-[#fffdf7] p-4" />
+          <button className="mt-7 w-full rounded-xl bg-[#ef476f] p-4 font-bold text-[#fff8e7]">Deltag i spillet</button>
         </form>
       </main>
     )
@@ -153,6 +144,15 @@ function PlayerView() {
       ? 'Hvis det var dig, der slog, må du slå igen. Hvis du stod på et bonusfelt, må du tage en ost.'
       : 'Dit svar var ikke rigtigt denne gang.'
 
+  const resultBoxClass = answeredCorrectly
+    ? 'mt-6 rounded-3xl border-2 p-6 text-center shadow-[4px_4px_0_#102a43] border-[#06d6a0] bg-[#d9fff1]'
+    : 'mt-6 rounded-3xl border-2 p-6 text-center shadow-[4px_4px_0_#102a43] border-[#ef476f] bg-[#ffe5ea]'
+  const resultHeadingClass = answeredCorrectly
+    ? 'mt-3 font-serif text-3xl font-bold text-[#07885f]'
+    : 'mt-3 font-serif text-3xl font-bold text-[#c92d55]'
+  const personalTextClass = personalAnswerCorrect ? 'mt-2 font-bold text-[#07885f]' : 'mt-2 font-bold text-[#c92d55]'
+  const betTextClass = betEarnedPoint ? 'mt-2 font-bold text-[#07885f]' : 'mt-2 font-bold text-[#c92d55]'
+
   return (
     <main className="flex min-h-dvh flex-col bg-[#fff8e7] p-5 text-[#102a43]">
       <header className="flex justify-between">
@@ -162,9 +162,7 @@ function PlayerView() {
         </span>
       </header>
       <section className="my-auto">
-        <p className="text-sm font-bold uppercase tracking-widest text-[#ef476f]">
-          {state.category || 'Venter på værten'}
-        </p>
+        <p className="text-sm font-bold uppercase tracking-widest text-[#ef476f]">{state.category || 'Venter på værten'}</p>
         <h1 className="mt-3 font-serif text-4xl font-bold">
           {state.phase === 'betting'
             ? 'Hvor mange svarer rigtigt?'
@@ -175,6 +173,64 @@ function PlayerView() {
                 : 'Spillet starter snart'}
         </h1>
         {state.phase === 'result' && (
-          <div
-            aria-live="polite"
-            className={`mt-6 rounded-3xl border-2 p-6 text-center shadow-[4px_
+          <div aria-live="polite" className={resultBoxClass}>
+            <div className="flex justify-center">
+              {answeredCorrectly ? <CheckCircle2 className="size-14 text-[#07885f]" /> : <XCircle className="size-14 text-[#c92d55]" />}
+            </div>
+            <h2 className={resultHeadingClass}>{resultTitle}</h2>
+            <p className="mt-2 text-lg font-bold">{resultDetail}</p>
+            <p className="mt-4 text-sm text-[#52667a]">
+              Rigtigt svar: <b>{state.correctAnswer}</b>
+            </p>
+            <div className="mt-5 grid gap-3 text-left sm:grid-cols-2">
+              <div className="rounded-2xl border border-[#102a43]/15 bg-[#fffdf7] p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#52667a]">Dit svar</p>
+                <p className="mt-1 break-words font-bold">{currentPlayer?.answer || 'Intet svar registreret'}</p>
+                <p className={personalTextClass}>
+                  {currentPlayer?.answer
+                    ? personalAnswerCorrect
+                      ? 'Dit svar var rigtigt.'
+                      : 'Dit svar var forkert.'
+                    : 'Intet personligt svar blev registreret.'}
+                </p>
+              </div>
+              {!centerAttempt && (
+                <div className="rounded-2xl border border-[#102a43]/15 bg-[#fffdf7] p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#52667a]">Dit procentgæt</p>
+                  <p className="mt-1 font-bold">{currentPlayer?.bet || 'Intet gæt registreret'}</p>
+                  {currentPlayer?.bet && (
+                    <p className={betTextClass}>
+                      {betEarnedPoint
+                        ? 'Dit gæt var rigtigt — du har fået 1 betting-point.'
+                        : 'Dit gæt ramte ikke — du får ikke et betting-point denne runde.'}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {!sent && (state.phase === 'betting' || state.phase === 'answer') && (
+          <div className="mt-8 grid grid-cols-2 gap-3">
+            {values.map((v, i) => (
+              <button
+                key={v}
+                onClick={() => send(state.phase === 'betting' ? 'bet' : 'answer', v)}
+                className="min-h-20 rounded-2xl border-2 border-[#102a43] bg-[#fffdf7] p-4 text-lg font-bold shadow-[4px_4px_0_#102a43] active:translate-x-1 active:translate-y-1 active:shadow-none"
+              >
+                {state.phase === 'answer' && <span className="mr-2 text-[#ef476f]">{'ABCD'[i]}</span>}
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+        {sent && (
+          <div className="mt-10 rounded-2xl bg-[#06d6a0] p-6 text-center font-bold">
+            <Check className="mx-auto mb-2" />
+            Svar sendt
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
