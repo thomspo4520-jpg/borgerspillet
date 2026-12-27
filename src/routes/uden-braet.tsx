@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, Dices, Eye, Hand, Minus, Plus, RotateCcw, Trophy, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { BlinkClientBoundary } from '@/components/BlinkClientBoundary'
-import { blink } from '@/blink/client'
+import { fetchQuestions } from '@/lib/netlifyApi'
 import type { GameQuestionsRow } from '@/lib/db-types'
 import { categories, categoryColors, shuffle } from '@/lib/game'
 import { useEnabledCategories } from '@/lib/category-settings'
@@ -51,8 +51,12 @@ function BoardlessGame() {
       if (!active.length) throw new Error('Der er ingen aktive kategorier. Kontakt en administrator.')
       const category = requestedCategory ?? active[Math.floor(Math.random() * active.length)]
       if (!active.includes(category)) throw new Error('Kategorien er ikke længere aktiv. Vælg en anden.')
-      const where = category === 'Lokalt' ? { category, municipality: municipality.trim() } : { category }
-      const rows = await blink.db.table<GameQuestionsRow>('game_questions').list({ where, limit: 1000 })
+      const allQuestions = await fetchQuestions()
+      const rows = allQuestions.filter(row =>
+        category === 'Lokalt'
+          ? row.category === category && (row.municipality || '').toLowerCase() === municipality.trim().toLowerCase()
+          : row.category === category
+      )
       if (!rows.length) throw new Error(category === 'Lokalt' ? `Ingen lokale spørgsmål for ${municipality || 'den valgte kommune'}. Prøv en anden kategori.` : 'Der er ingen spørgsmål i denne kategori endnu. Vælg en anden kategori.')
       const fresh = rows.filter(row => !used.includes(row.id))
       const selected = shuffle(fresh.length ? fresh : rows)[0]
