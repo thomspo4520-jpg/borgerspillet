@@ -17,7 +17,67 @@ function durationLabel(seconds: number) {
   if (seconds < 60) return 'Under 1 min'
   const minutes = Math.floor(seconds / 60)
   const hours = Math.floor(minutes / 60)
-  return hours ? `${hours} t${minutes % 60} min` : `${minutes} min` }  export function AdminLiveGames({ enabled }: { enabled: boolean }) { const [sessions, setSessions] = useState<GameSessionsRow[]>([]) const [now, setNow] = useState(() => Date.now()) const [error, setError] = useState('') const [loading, setLoading] = useState(true)  const loadSessions = useCallback(async () => { const all = await fetchSessions() setSessions(all) setNow(Date.now()) setError('') setLoading(false) }, [])  useEffect(() => { if (!enabled) return let mounted = true const refresh = () => loadSessions().catch((reason) => { if (!mounted) return setError(reason instanceof Error ? reason.message : 'Kunne ikke hente spilstatistik') setLoading(false) }) void refresh() const poll = window.setInterval(() => { setNow(Date.now()) void refresh() }, 15000) return () => { mounted = false window.clearInterval(poll) } }, [enabled, loadSessions])  if (!enabled) return null  const active = sessions.filter( (session) => session.status === 'active' && now - Date.parse(session.updatedAt) < ACTIVE_WINDOW_MS ) const totalPlayers = sessions.reduce((sum, session) => sum + Number(session.playerCount \vert{}\vert{} 0), 0) const onlinePlayers = active.reduce((sum, session) => sum + Number(session.onlinePlayerCount \vert{}\vert{} 0), 0) const totalSeconds = sessions.reduce((sum, session) => sum + sessionDuration(session, now), 0) const latestSessions = sessions.slice(0, 8)  return ( <section aria-label="Spilstatistik" className="mb-6 rounded-3xl border-2 border-[#102a43] bg-[#fffdf7] p-5 shadow-[4px_4px_0_#102a43] md:p-6" > <div className="mb-5 flex flex-wrap items-start justify-between gap-3"> <div> <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#118ab2]">Live & historik</p> <h2 className="font-serif text-2xl font-bold">Spilstatistik</h2> </div> <div className="inline-flex items-center gap-2 rounded-full border border-[#102a43]/20 bg-[#fff8e7] px-3 py-1.5 text-sm font-bold"> <Activity className={`size-4 ${active.length ? 'text-[#06d6a0]' : 'text-[#52667a]'}`} />
+  return hours ? hours + ' t ' + (minutes % 60) + ' min' : minutes + ' min'
+}
+
+export function AdminLiveGames({ enabled }: { enabled: boolean }) {
+  const [sessions, setSessions] = useState<GameSessionsRow[]>([])
+  const [now, setNow] = useState(() => Date.now())
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  const loadSessions = useCallback(async () => {
+    const all = await fetchSessions()
+    setSessions(all)
+    setNow(Date.now())
+    setError('')
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    if (!enabled) return
+    let mounted = true
+    const refresh = () =>
+      loadSessions().catch((reason) => {
+        if (!mounted) return
+        setError(reason instanceof Error ? reason.message : 'Kunne ikke hente spilstatistik')
+        setLoading(false)
+      })
+    void refresh()
+    const poll = window.setInterval(() => {
+      setNow(Date.now())
+      void refresh()
+    }, 15000)
+    return () => {
+      mounted = false
+      window.clearInterval(poll)
+    }
+  }, [enabled, loadSessions])
+
+  if (!enabled) return null
+
+  const active = sessions.filter(
+    (session) => session.status === 'active' && now - Date.parse(session.updatedAt) < ACTIVE_WINDOW_MS
+  )
+  const totalPlayers = sessions.reduce((sum, session) => sum + Number(session.playerCount || 0), 0)
+  const onlinePlayers = active.reduce((sum, session) => sum + Number(session.onlinePlayerCount || 0), 0)
+  const totalSeconds = sessions.reduce((sum, session) => sum + sessionDuration(session, now), 0)
+  const latestSessions = sessions.slice(0, 8)
+
+  const dotClass = active.length ? 'size-4 text-[#06d6a0]' : 'size-4 text-[#52667a]'
+
+  return (
+    <section
+      aria-label="Spilstatistik"
+      className="mb-6 rounded-3xl border-2 border-[#102a43] bg-[#fffdf7] p-5 shadow-[4px_4px_0_#102a43] md:p-6"
+    >
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#118ab2]">Live & historik</p>
+          <h2 className="font-serif text-2xl font-bold">Spilstatistik</h2>
+        </div>
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#102a43]/20 bg-[#fff8e7] px-3 py-1.5 text-sm font-bold">
+          <Activity className={dotClass} />
           {active.length} aktive spil lige nu
         </div>
       </div>
@@ -70,6 +130,9 @@ function durationLabel(seconds: number) {
                 {latestSessions.map((session) => {
                   const isActive =
                     session.status === 'active' && now - Date.parse(session.updatedAt) < ACTIVE_WINDOW_MS
+                  const badgeClass = isActive
+                    ? 'rounded-full px-2.5 py-1 text-xs font-bold bg-[#06d6a0]/20 text-[#05664c]'
+                    : 'rounded-full px-2.5 py-1 text-xs font-bold bg-[#102a43]/10 text-[#52667a]'
                   return (
                     <div
                       key={session.id}
@@ -81,5 +144,17 @@ function durationLabel(seconds: number) {
                           {session.playerCount} spillere · {durationLabel(sessionDuration(session, now))}
                         </p>
                       </div>
-                      <span
-                        className={`rounded
+                      <span className={badgeClass}>{isActive ? 'Aktiv' : 'Afsluttet'}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-[#52667a]">Ingen spil registreret endnu.</p>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
