@@ -1,31 +1,248 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { BlinkClientBoundary } from '@/components/BlinkClientBoundary'
-import { blink } from '@/blink/client'
 import type { GameQuestionsRow } from '@/lib/db-types'
 import { categories } from '@/lib/game'
 import { AdminLiveGames } from '@/components/AdminLiveGames'
 import { AdminCategories } from '@/components/AdminCategories'
-import { FileJson, Image, LockKeyhole, Pencil, Plus, Search, Trash2, Upload, Video, X } from 'lucide-react'
+import {
+  clearAdminPin,
+  deleteQuestion,
+  fetchQuestions,
+  getAdminPin,
+  importQuestionsFromBlink,
+  saveAdminPin,
+  saveQuestion,
+  verifyAdminPin,
+} from '@/lib/netlifyApi'
+import {
+  ArrowLeft,
+  Download,
+  LockKeyhole,
+  LogOut,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
-export const Route=createFileRoute('/admin')({head:()=>({meta:[{title:'Admin · Borgerspillet'},{name:'description',content:'Administrer spørgsmål og videoer.'}]}),component:()=> <BlinkClientBoundary fallback={<div className="grid min-h-dvh place-items-center">Indlæser admin…</div>}><Admin/></BlinkClientBoundary>})
-function Admin(){
- const [open,setOpen]=useState(false),[password,setPassword]=useState(''),[questions,setQuestions]=useState<GameQuestionsRow[]>([]),[search,setSearch]=useState(''),[authLoading,setAuthLoading]=useState(true),[authenticated,setAuthenticated]=useState(false),[videoUrl,setVideoUrl]=useState(''),[imageUrl,setImageUrl]=useState(''),[uploading,setUploading]=useState(false),[editing,setEditing]=useState<GameQuestionsRow|null>(null)
- const table=blink.db.table<GameQuestionsRow>('game_questions')
- const load=async()=>setQuestions(await table.list({orderBy:{createdAt:'desc'}}))
- useEffect(()=>blink.auth.onAuthStateChanged(state=>{setAuthenticated(Boolean(state.user));if(!state.isLoading)setAuthLoading(false)}),[])
- useEffect(()=>{if(open&&authenticated)blink.db.table<GameQuestionsRow>('game_questions').list({orderBy:{createdAt:'desc'}}).then(setQuestions).catch(err=>toast.error(err instanceof Error?err.message:'Kunne ikke hente spørgsmål'))},[open,authenticated])
- const unlock=()=>{if(password==='BORGER2026')setOpen(true);else toast.error('Forkert adgangskode')}
- const cancelEdit=()=>{setEditing(null);setVideoUrl('');setImageUrl('')}
- const beginEdit=(question:GameQuestionsRow)=>{setEditing(question);setVideoUrl(question.videoUrl||'');setImageUrl(question.imageUrl||'');window.scrollTo({top:0,behavior:'smooth'})}
- const save=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form);const values={category:String(f.get('category')),type:videoUrl?'Video':imageUrl?'Image':'Text',text:String(f.get('text')),videoUrl:videoUrl||null,imageUrl:imageUrl||null,correctAnswer:String(f.get('correct')),wrong_1:String(f.get('wrong1')),wrong_2:String(f.get('wrong2')),wrong_3:String(f.get('wrong3')),municipality:String(f.get('municipality')||'')};try{if(editing)await table.update(editing.id,values);else await table.create({id:crypto.randomUUID(),...values});await load();form.reset();setVideoUrl('');setImageUrl('');setEditing(null);toast.success(editing?'Spørgsmålet er opdateret':'Spørgsmålet er tilføjet')}catch(err){toast.error('Kunne ikke gemme spørgsmålet',{description:err instanceof Error?err.message:'Ukendt fejl'})}}
- const uploadMedia=async(file:File,kind:'video'|'image')=>{try{setUploading(true);const extension=file.name.split('.').pop();const result=await blink.storage.upload(file,`borgerspillet/${kind}/${Date.now()}-${crypto.randomUUID()}.${extension}`);if(kind==='video')setVideoUrl(result.publicUrl);else setImageUrl(result.publicUrl);toast.success(kind==='video'?'Videoen er knyttet til spørgsmålet':'Billedet er knyttet til spørgsmålet')}catch(err){toast.error('Kunne ikke uploade filen',{description:err instanceof Error?err.message:'Ukendt fejl'})}finally{setUploading(false)}}
- const json=async(e:ChangeEvent<HTMLInputElement>)=>{const input=e.currentTarget,file=input.files?.[0];if(!file)return;try{if(!authenticated)throw new Error('Log ind som administrator før du importerer');const raw=(await file.text()).replace(/^\uFEFF/,'').trim();const parsed:unknown=JSON.parse(raw);const records=Array.isArray(parsed)?parsed:parsed&&typeof parsed==='object'&&Array.isArray((parsed as {questions?:unknown}).questions)?(parsed as {questions:unknown[]}).questions:null;if(!records)throw new Error('JSON-filen skal være en liste eller indeholde feltet "questions"');let imported=0;for(const [index,value] of records.entries()){if(!value||typeof value!=='object')throw new Error(`Spørgsmål ${index+1} er ikke et gyldigt objekt`);const x=value as Record<string,unknown>;const read=(...keys:string[])=>{for(const key of keys){const found=x[key];if(typeof found==='string'&&found.trim())return found.trim()}return ''};const category=read('category','kategori'),text=read('text','question','spørgsmål','sporgsmal'),correctAnswer=read('correctAnswer','correct_answer','correct','rigtigtSvar','rigtigt_svar'),wrong1=read('wrong1','wrong_1','forkert1','forkert_1'),wrong2=read('wrong2','wrong_2','forkert2','forkert_2'),wrong3=read('wrong3','wrong_3','forkert3','forkert_3');if(!category||!text||!correctAnswer||!wrong1||!wrong2||!wrong3)throw new Error(`Spørgsmål ${index+1} mangler kategori, tekst, rigtigt svar eller tre forkerte svar`);await table.create({id:crypto.randomUUID(),category,type:read('type')||'Text',text,videoUrl:read('videoUrl','video_url')||undefined,imageUrl:read('imageUrl','image_url')||undefined,correctAnswer,wrong_1:wrong1,wrong_2:wrong2,wrong_3:wrong3,municipality:read('municipality','kommune')||undefined});imported++}await load();toast.success(`${imported} spørgsmål importeret`)}catch(err){toast.error('Kunne ikke importere JSON',{description:err instanceof Error?err.message:'Filen er ikke gyldig JSON'})}finally{input.value=''}}
- if(authLoading)return <main className="grid min-h-dvh place-items-center bg-[#102a43] text-[#fff8e7]"><div className="size-9 animate-spin rounded-full border-4 border-[#ffffff44] border-t-[#ffd166]"/></main>
- if(!authenticated)return <main className="grid min-h-dvh place-items-center bg-[#102a43] p-6"><div className="w-full max-w-sm rounded-3xl bg-[#fff8e7] p-8 text-[#102a43]"><LockKeyhole className="mb-5 size-10"/><h1 className="font-serif text-3xl font-bold">Administrator-login</h1><p className="mt-2 text-sm text-[#52667a]">Databaseændringer kræver en sikker brugersession. Log ind først, og indtast derefter admin-koden.</p><button onClick={()=>blink.auth.login(window.location.href)} className="mt-6 w-full rounded-xl bg-[#ef476f] p-4 font-bold text-[#fff8e7]">Log ind</button></div></main>
- if(!open)return <main className="grid min-h-dvh place-items-center bg-[#102a43] p-6"><div className="w-full max-w-sm rounded-3xl bg-[#fff8e7] p-8 text-[#102a43]"><LockKeyhole className="mb-5 size-10"/><h1 className="font-serif text-3xl font-bold">Admin adgang</h1><p className="mt-2 text-sm text-[#52667a]">Du er logget ind. Indtast nu admin-koden.</p><input autoFocus type="password" value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==='Enter'&&unlock()} placeholder="Adgangskode" className="mt-6 w-full rounded-xl border-2 border-[#102a43] p-4"/><button onClick={unlock} className="mt-3 w-full rounded-xl bg-[#ef476f] p-4 font-bold text-[#fff8e7]">Lås op</button></div></main>
- const categoryCounts=categories.map(category=>({category,count:questions.filter(question=>question.category===category).length}))
- const normalizedSearch=search.trim().toLocaleLowerCase('da-DK')
- const filteredQuestions=normalizedSearch?questions.filter(question=>[question.text,question.correctAnswer,question.wrong_1,question.wrong_2,question.wrong_3,question.category,question.municipality].some(value=>value?.toLocaleLowerCase('da-DK').includes(normalizedSearch))):questions
- return <main className="min-h-dvh bg-[#f2f5f7] p-5 text-[#102a43] md:p-8"><header className="mb-8 flex items-center justify-between"><div><Link to="/" className="text-sm font-bold text-[#ef476f]">BORGERSPILLET</Link><h1 className="font-serif text-4xl font-bold">Spørgsmålsbank</h1><p className="mt-1 text-sm text-[#52667a]">{questions.length} spørgsmål i alt</p></div><label className="cursor-pointer rounded-xl border-2 border-[#102a43] bg-[#fffdf7] px-4 py-3 font-bold"><FileJson className="mr-2 inline size-4"/>Importér JSON<input type="file" accept="application/json" onChange={json} className="hidden"/></label></header><AdminCategories/><AdminLiveGames enabled={open&&authenticated}/><section aria-label="Antal spørgsmål pr. kategori" className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">{categoryCounts.map(({category,count})=><div key={category} className="rounded-2xl border-2 border-[#102a43] bg-[#fffdf7] p-4 shadow-[3px_3px_0_#102a43]"><p className="text-xs font-bold uppercase tracking-wide text-[#52667a]">{category}</p><p className="mt-2 font-serif text-3xl font-bold">{count}</p><p className="text-xs text-[#52667a]">{count===1?'spørgsmål':'spørgsmål'}</p></div>)}</section><div className="grid gap-6 lg:grid-cols-[360px_1fr]"><aside className={`rounded-2xl p-5 shadow-sm ${editing?'border-2 border-[#ef476f] bg-[#fff0f3]':'bg-[#fffdf7]'}`}><div className="mb-4 flex items-center justify-between"><h2 className="font-bold">{editing?<><Pencil className="mr-2 inline"/>Redigér spørgsmål</>:<><Plus className="mr-2 inline"/>Nyt spørgsmål</>}</h2>{editing&&<button type="button" onClick={cancelEdit} aria-label="Annuller redigering" className="rounded-lg p-2 hover:bg-[#ffe5ea]"><X className="size-4"/></button>}</div><form key={editing?.id||'new'} onSubmit={save} className="space-y-3"><select name="category" defaultValue={editing?.category} className="w-full rounded-lg border p-3">{categories.map(c=><option key={c}>{c}</option>)}</select>{[{name:'text',label:'Spørgsmål',value:editing?.text},{name:'correct',label:'Rigtigt svar',value:editing?.correctAnswer},{name:'wrong1',label:'Forkert 1',value:editing?.wrong_1},{name:'wrong2',label:'Forkert 2',value:editing?.wrong_2},{name:'wrong3',label:'Forkert 3',value:editing?.wrong_3},{name:'municipality',label:'Kommune (valgfri)',value:editing?.municipality||''}].map((field,i)=><input key={field.name} required={i<5} name={field.name} defaultValue={field.value} placeholder={field.label} className="w-full rounded-lg border p-3"/>)}<label className={`block cursor-pointer rounded-lg border-2 border-dashed p-5 text-center ${videoUrl?'border-[#06d6a0] bg-[#e7fff7]':'border-[#102a43]'}`}><Upload className="mx-auto mb-2"/>{uploading?'Uploader film…':videoUrl?'Film vedhæftet — vælg en anden':'Vedhæft film (MP4/WebM/MOV)'}<input disabled={uploading} type="file" accept="video/mp4,video/webm,video/quicktime" onChange={e=>e.target.files?.[0]&&uploadMedia(e.target.files[0],'video')} className="hidden"/></label><label className={`block cursor-pointer rounded-lg border-2 border-dashed p-5 text-center ${imageUrl?'border-[#06d6a0] bg-[#e7fff7]':'border-[#102a43]'}`}><Image className="mx-auto mb-2"/>{uploading?'Uploader…':imageUrl?'Billede vedhæftet — vælg et andet':'Vedhæft billede (JPG/PNG/WebP)'}<input disabled={uploading} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e=>e.target.files?.[0]&&uploadMedia(e.target.files[0],'image')} className="hidden"/></label>{videoUrl&&<div className="rounded-lg border bg-[#102a43] p-3 text-[#fff8e7]"><div className="mb-2 flex items-center gap-2 text-sm font-bold"><Video className="size-4"/>Film knyttet til spørgsmålet</div><video src={videoUrl} controls className="max-h-40 w-full rounded-md"/><button type="button" onClick={()=>setVideoUrl('')} className="mt-2 text-xs underline">Fjern film</button></div>}{imageUrl&&<div className="rounded-lg border bg-[#fffdf7] p-3"><div className="mb-2 flex items-center gap-2 text-sm font-bold"><Image className="size-4"/>Billede knyttet til spørgsmålet</div><img src={imageUrl} alt="Vedhæftet forhåndsvisning" className="max-h-48 w-full rounded-md object-contain"/><button type="button" onClick={()=>setImageUrl('')} className="mt-2 text-xs underline">Fjern billede</button></div>}<button disabled={uploading} className="w-full rounded-lg bg-[#102a43] p-3 font-bold text-[#fff8e7] disabled:opacity-50">{editing?'Gem ændringer':`Gem ${videoUrl?'filmspørgsmål':imageUrl?'billedspørgsmål':'spørgsmål'}`}</button>{editing&&<button type="button" onClick={cancelEdit} className="w-full rounded-lg border-2 border-[#102a43] p-3 font-bold">Annuller</button>}</form></aside><section className="space-y-3"><div className="sticky top-3 z-10 rounded-2xl border-2 border-[#102a43] bg-[#fffdf7] p-3 shadow-[3px_3px_0_#102a43]"><div className="flex items-center gap-3"><Search className="size-5 shrink-0 text-[#52667a]"/><input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Søg i spørgsmål, svar, kategori eller kommune…" aria-label="Søg i spørgsmål" className="min-w-0 flex-1 bg-transparent py-2 outline-none placeholder:text-[#52667a]"/>{search&&<button type="button" onClick={()=>setSearch('')} aria-label="Ryd søgning" className="rounded-lg p-2 hover:bg-[#e8eef3]"><X className="size-4"/></button>}</div><p className="px-8 text-xs text-[#52667a]">{search?`${filteredQuestions.length} af ${questions.length} spørgsmål matcher`:`Viser alle ${questions.length} spørgsmål`}</p></div>{filteredQuestions.map(q=><article key={q.id} className="flex items-start justify-between gap-4 rounded-2xl bg-[#fffdf7] p-5 shadow-sm"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold uppercase text-[#ef476f]">{q.category}</span>{q.videoUrl&&<span className="inline-flex items-center gap-1 rounded-full bg-[#102a43] px-2 py-1 text-xs font-bold text-[#fff8e7]"><Video className="size-3"/>Film</span>}{q.imageUrl&&<span className="inline-flex items-center gap-1 rounded-full bg-[#ffd166] px-2 py-1 text-xs font-bold"><Image className="size-3"/>Billede</span>}</div><h3 className="mt-1 font-bold">{q.text}</h3><p className="mt-2 text-sm text-[#52667a]">Svar: {q.correctAnswer}</p>{q.videoUrl&&<video src={q.videoUrl} controls preload="metadata" className="mt-3 max-h-48 w-full max-w-md rounded-xl bg-[#102a43]"/>}{q.imageUrl&&<img src={q.imageUrl} alt={`Vedhæftet til ${q.text}`} className="mt-3 max-h-48 w-full max-w-md rounded-xl object-contain"/>}</div><div className="flex shrink-0 gap-1"><button onClick={()=>beginEdit(q)} aria-label="Redigér" className="rounded-lg p-2 text-[#102a43] hover:bg-[#e8eef3]"><Pencil className="size-5"/></button><button onClick={async()=>{try{await table.delete(q.id);if(editing?.id===q.id)cancelEdit();await load();toast.success('Spørgsmålet er slettet')}catch(err){toast.error('Kunne ikke slette spørgsmålet',{description:err instanceof Error?err.message:'Ukendt fejl'})}}} aria-label="Slet" className="rounded-lg p-2 text-[#ef476f] hover:bg-[#ffe5ea]"><Trash2 className="size-5"/></button></div></article>)}{filteredQuestions.length===0&&<div className="rounded-2xl border-2 border-dashed border-[#102a43] bg-[#fffdf7] p-10 text-center"><Search className="mx-auto mb-3 size-8 text-[#52667a]"/><h2 className="font-serif text-xl font-bold">Ingen spørgsmål fundet</h2><p className="mt-1 text-sm text-[#52667a]">Prøv et andet søgeord, eller ryd søgningen.</p></div>}</section></div></main>
-}
+
+export const Route = createFileRoute('/admin')({
+  head: () => ({
+    meta: [
+      { title: 'Admin · Borgerspillet' },
+      { name: 'description', content: 'Administrer spørgsmål og kategorier.' },
+    ],
+  }),
+  component: () => (
+    <BlinkClientBoundary
+      fallback={
+        <div className="grid min-h-dvh place-items-center">Indlæser admin…</div>
+      }
+    >
+      <Admin />
+    </BlinkClientBoundary>
+  ),
+})
+
+function Admin() {
+  const [open, setOpen] = useState<boolean>(() => Boolean(getAdminPin()))
+  const [pinInput, setPinInput] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [pinError, setPinError] = useState('')
+
+  const [questions, setQuestions] = useState<GameQuestionsRow[]>([])
+  const [loading, setLoading] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [search, setSearch] = useState('')
+  const [videoUrl, setVideoUrl] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [editing, setEditing] = useState<GameQuestionsRow | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const list = await fetchQuestions()
+      setQuestions(list)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunne ikke hente spørgsmål')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (open) {
+      void load()
+    }
+  }, [open, load])
+
+  const unlock = async (e: FormEvent) => {
+    e.preventDefault()
+    const trimmed = pinInput.trim()
+    if (!trimmed || verifying) return
+    setVerifying(true)
+    setPinError('')
+    try {
+      const ok = await verifyAdminPin(trimmed)
+      if (!ok) {
+        setPinError('Forkert admin-kode — prøv igen.')
+        return
+      }
+      saveAdminPin(trimmed)
+      setPinInput('')
+      setOpen(true)
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Kunne ikke tjekke admin-koden')
+    } finally {
+      setVerifying(false)
+    }
+  }
+
+  const lock = () => {
+    clearAdminPin()
+    setOpen(false)
+    setPinInput('')
+    setPinError('')
+  }
+
+  const handleImport = async () => {
+    if (importing) return
+    if (!window.confirm('Vil du hente alle spørgsmål fra Blink og gemme dem i Netlify Blobs?')) {
+      return
+    }
+    setImporting(true)
+    try {
+      const res = await importQuestionsFromBlink()
+      toast.success(`Importerede ${res.count} spørgsmål fra Blink!`)
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Import fra Blink fejlede')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const cancelEdit = () => {
+    setEditing(null)
+    setVideoUrl('')
+    setImageUrl('')
+  }
+
+  const beginEdit = (question: GameQuestionsRow) => {
+    setEditing(question)
+    setVideoUrl(question.videoUrl || '')
+    setImageUrl(question.imageUrl || '')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSave = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = e.currentTarget
+    const f = new FormData(form)
+    setSaving(true)
+    try {
+      await saveQuestion({
+        id: editing?.id,
+        category: String(f.get('category')),
+        type: videoUrl ? 'Video' : imageUrl ? 'Image' : 'Text',
+        text: String(f.get('text')),
+        videoUrl: videoUrl.trim() || null,
+        imageUrl: imageUrl.trim() || null,
+        correctAnswer: String(f.get('correct')),
+        wrong_1: String(f.get('wrong1')),
+        wrong_2: String(f.get('wrong2')),
+        wrong_3: String(f.get('wrong3')),
+        municipality: String(f.get('municipality') || ''),
+      })
+      await load()
+      form.reset()
+      cancelEdit()
+      toast.success(editing ? 'Spørgsmålet er opdateret' : 'Spørgsmålet er tilføjet')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunne ikke gemme spørgsmålet')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Vil du slette dette spørgsmål?')) return
+    try {
+      await deleteQuestion(id)
+      setQuestions((prev) => prev.filter((q) => q.id !== id))
+      toast.success('Spørgsmålet er slettet')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunne ikke slette spørgsmålet')
+    }
+  }
+
+  const filtered = questions.filter((q) => {
+    const term = search.trim().toLowerCase()
+    if (!term) return true
+    return (
+      q.text.toLowerCase().includes(term) ||
+      q.category.toLowerCase().includes(term) ||
+      q.correctAnswer.toLowerCase().includes(term) ||
+      (q.municipality || '').toLowerCase().includes(term)
+    )
+  })
+
+  if (!open) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-[#fff8e7] p-6 text-[#102a43]">
+        <div className="w-full max-w-sm rounded-3xl border-2 border-[#102a43] bg-[#fffdf7] p-8 shadow-[6px_6px_0_#102a43]">
+          <div className="mb-4 flex items-center gap-3">
+            <LockKeyhole className="size-8 text-[#ef476f]" />
+            <h1 className="font-serif text-3xl font-bold">Admin</h1>
+          </div>
+          <p className="mb-6 text-sm text-[#52667a]">
+            Indtast din admin-kode (ADMIN_PIN) for at administrere Borgerspillet.
+          </p>
+          <form onSubmit={(e) => void unlock(e)} className="space-y-4">
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Admin-kode"
+              autoFocus
+              className="w-full rounded-xl border-2 border-[#102a43] bg-white px-4 py-3 font-bold outline-none"
+            />
+            {pinError && (
+              <p className="text-sm font-bold text-[#ef476f]">{pinError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={!pinInput.trim() || verifying}
+              className="w-full rounded-xl bg-[#102a43] px-5 py-3 font-bold text-[#fff8e7] disabled:opacity-50"
+            >
+              {verifying ? 'Tjekker…' : 'Lås op'}
+            </button>
+          </form>
+          <Link
+            to="/"
+            className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#52667a] hover:text-[#102a43]"
+          >
+            <ArrowLeft className="size-4" /> Til forsiden
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="min-h-dvh bg-[#fff8e7] p-4 text-[#102a43] md:p-8">
+      <div className="mx-auto max-w-5xl">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-sm font-bold text-[#52667a] hover:text-[#102a43]"
+            >
+              <ArrowLeft className="size-4" /> Til forsiden
+            </Link>
+            <h1 className="font-serif text-4xl font-bold">Admin · Borgerspillet</h1>
+          </div>
+          <div className="flex flex-wrap items
