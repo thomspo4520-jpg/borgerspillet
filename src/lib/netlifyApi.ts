@@ -130,47 +130,9 @@ export async function deleteQuestion(id: string): Promise<void> {
 
 export async function importQuestionsFromBlink(): Promise<{ ok: boolean; count: number }> {
   const { blink } = await import('@/blink/client')
-  const rows = await blink.db.table<GameQuestionsRow>('game_questions').list({ limit: 1000 })
-  return apiFetch<{ ok: boolean; count: number }>('questions-import', {
-    method: 'POST',
-    body: { questions: rows },
-    requireAdmin: true,
-  })
-}
+  const table = blink.db.table<GameQuestionsRow>('game_questions')
+  const allRows: GameQuestionsRow[] = []
+  const pageSize = 500
 
-export async function fetchSessions(): Promise<GameSessionsRow[]> {
-  const data = await apiFetch<{ sessions: GameSessionsRow[] }>('sessions', {
-    requireAdmin: true,
-  })
-  return data.sessions || []
-}
-
-export async function upsertSession(session: Partial<GameSessionsRow> & { id: string; roomCode: string }): Promise<void> {
-  await apiFetch('session-upsert', {
-    method: 'POST',
-    body: session,
-  })
-}
-
-export type RoomEvent = {
-  id: number
-  type: string
-  data: unknown
-  ts: number
-}
-
-export async function publishRoomEvent(roomCode: string, type: string, data: unknown): Promise<void> {
-  await apiFetch('room-publish', {
-    method: 'POST',
-    body: { roomCode, type, data },
-  })
-}
-
-export async function pollRoom(
-  roomCode: string,
-  since = 0
-): Promise<{ state: unknown; events: RoomEvent[]; lastSeq: number; updatedAt: number }> {
-  return apiFetch('room-poll', {
-    params: { roomCode, since },
-  })
-}
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await table.list({ limit: pageSize
