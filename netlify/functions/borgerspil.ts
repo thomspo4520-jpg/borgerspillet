@@ -191,7 +191,31 @@ export default async (req: Request) => {
       await writeJson(store, 'questions/all', next)
       return json({ ok: true, count: next.length })
     }
-
+// --- ADMIN: Gem en hel liste af spørgsmål (fra browser-import) ---
+    if (action === 'questions-import' && req.method === 'POST') {
+      if (!isAuthorized(req)) return json({ error: 'Admin-kode påkrævet.' }, 401)
+      const body = (await req.json().catch(() => null)) as { questions?: Record<string, unknown>[] } | null
+      const rawRows = body?.questions
+      if (!Array.isArray(rawRows)) {
+        return json({ error: 'Mangler questions-liste.' }, 400)
+      }
+      const imported: QuestionRow[] = rawRows.map((r) => ({
+        id: String(r.id || crypto.randomUUID()),
+        category: String(r.category || ALL_CATEGORIES[0]),
+        type: String(r.type || (r.video_url || r.videoUrl ? 'Video' : r.image_url || r.imageUrl ? 'Image' : 'Text')),
+        text: String(r.text || ''),
+        videoUrl: (r.videoUrl ?? r.video_url ?? null) as string | null,
+        imageUrl: (r.imageUrl ?? r.image_url ?? null) as string | null,
+        correctAnswer: String(r.correctAnswer ?? r.correct_answer ?? ''),
+        wrong_1: String(r.wrong_1 ?? r.wrong1 ?? ''),
+        wrong_2: String(r.wrong_2 ?? r.wrong2 ?? ''),
+        wrong_3: String(r.wrong_3 ?? r.wrong3 ?? ''),
+        municipality: (r.municipality ?? '') as string,
+        createdAt: String(r.createdAt ?? r.created_at ?? new Date().toISOString()),
+      }))
+      await writeJson(store, 'questions/all', imported)
+      return json({ ok: true, count: imported.length })
+    }
     // --- ADMIN: Importér spørgsmål & kategorier direkte fra Blink ---
     if (action === 'import-blink' && req.method === 'POST') {
       if (!isAuthorized(req)) return json({ error: 'Admin-kode påkrævet.' }, 401)
